@@ -8,11 +8,15 @@ from datetime import datetime
 from memory import Memory, DB_PATH
 
 # Configuration
-MODEL = "qwen2.5:3b"
+# MODEL = "qwen2.5:3b"
+# MODEL = "gemma3:4b"  needs newer ollama
+MODEL = "qwen3:4b-instruct"
+THINK = False if MODEL.startswith("qwen3") else None
 WHISPER = os.path.expanduser("~/whisper.cpp/build/bin/whisper-cli")
 WHISPER_MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-tiny.en.bin")
 
 def speak(text):
+    text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
     print(f"\nAssistant: {text}\n")
     subprocess.run(["say", "-v", "Daniel", text])
 
@@ -94,13 +98,13 @@ REMEMBER: <key> = <value>
 
 Never write commands for things the user did not say."""
 
-COMMAND = re.compile(r"^\W*(PROJECT|REMEMBER|FORGET|ADD|DONE)\s*:\s*(.+?)\W*$", re.IGNORECASE)
+COMMAND = re.compile(r"^\W*(PROJECT|REMEMBER|FORGET|ADD|DONE)\s*:\s*(.+?)[\s.,;:!?]*$", re.IGNORECASE)
 
 
 # Common requests handled by plain rules: instant and reliable, unlike a 3B model.
 FACT_RULES = [
     (r"\bi live in ([a-z][a-z .'-]*)", "home_location", None),
-    (r"\b(?:my name is|call me)\s+([a-z][a-z'-]*)", "user_name", None),
+    (r"\b(?:my name is|call me)\s+(?!not\b)([a-z][a-z'-]*)", "user_name", None),
     (r"\byour name is\s+([a-z][a-z'-]*)", "assistant_name", None),
     (r"\bbe (?:a bit |more |very |really )?(?:brief|concise|short)", "preferred_response_length", "brief"),
     (r"\b(?:don'?t|do not|stop|never) be (?:so )?sarcastic|\bno (?:more )?sarcasm", "preferred_tone", "not sarcastic"),
@@ -109,6 +113,11 @@ FACT_RULES = [
 NEW_PROJECT_RULE = (
     r"\b(?:start(?:ing)? (?:a )?(?:new )?project (?:about|for|on|called)|start(?:ing)? tracking"
     r"|keep(?:ing)? track of|let'?s talk about) (?:my |the |a )?([a-z]+)"
+)
+NOT_MY_NAME_RULE = r"\bmy name (?:is not|isn'?t)\b|\bdon'?t call me\b"
+REMINDER_RULE = (
+    r"\b(?:(?:add|set|create|make) (?:a |another |me a )?reminder|remind me)"
+    r"(?: (?:for|on|to|that|about))? (.+)$"
 )
 ADD_RULE = r"\badd (.+?) to (?:my |the )?[a-z -]+ list\b"
 MORE_RULE = r"^(?:and|also|plus|oh and)\s+(.+)$"  # "and bread", right after adding to a list
@@ -152,14 +161,29 @@ class Assistant:
             print(f"[Project: {project['name']}]")
             self.project = project
 
+    @staticmethod
+    def project_keys(name):
+        """Significant words of a project name, shortened: "Shopping list" -> ["shoppi"]."""
+        return [w[:6] for w in re.findall(r"[a-z]+", normalize(name)) if len(w) >= 4 and w != "list"]
+
+    def find_or_create_project(self, name, description=""):
+        project = self.memory.get_project(name)
+        if project is None:
+            keys = set(self.project_keys(name))
+            project = next((p for p in self.memory.list_projects()
+                            if keys and keys & set(self.project_keys(p["name"]))), None)
+        if project is None:
+            project = self.memory.create_project(name, description)
+            print(f"[New project: {project['name']}]")
+        return project
+
     def route_by_keyword(self, text):
         """Switch project instantly if the user names an existing one ("my diet", "shopping list")."""
         words = re.findall(r"[a-z]+", normalize(text))
         for project in self.memory.list_projects():
             if project["name"] == "General":
                 continue
-            keys = [w[:6] for w in re.findall(r"[a-z]+", normalize(project["name"]))
-                    if len(w) >= 4 and w != "list"]
+            keys = self.project_keys(project["name"])
             if any(word.startswith(key) for key in keys for word in words):
                 self.switch_to(project)
                 return
@@ -173,17 +197,25 @@ class Assistant:
                 value = fixed or match.group(1).strip(" .").title()
                 self.memory.set_fact(key, value)
                 print(f"[Remembered {key}: {value}]")
+        if re.search(NOT_MY_NAME_RULE, lowered):
+            self.memory.forget_fact("user_name")
+            print("[Forgot user_name]")
 
         match = re.search(NEW_PROJECT_RULE, lowered)
         if match and match.group(1) not in ("it", "this", "that", "something"):
             name = match.group(1).capitalize()
-            project = self.memory.get_project(name)
-            if project is None:
-                project = self.memory.create_project(name, f"The user's {match.group(1)}.")
-                print(f"[New project: {project['name']}]")
-            self.switch_to(project)
+            self.switch_to(self.find_or_create_project(name, f"The user's {match.group(1)}."))
 
         added = []
+        match = re.search(REMINDER_RULE, text.strip(" .!?"), re.IGNORECASE)  # keeps "Friday" capitalised
+        if match:
+            self.switch_to(self.find_or_create_project("Reminders"))
+            reminder = match.group(1).strip()
+            reminder = reminder[0].upper() + reminder[1:]
+            self.memory.add_item(self.project["id"], reminder)
+            print(f"[Added to Reminders: {reminder}]")
+            return [reminder]
+
         match = re.search(ADD_RULE, lowered)
         if not match and self.last_turn_added:
             match = re.search(MORE_RULE, lowered)
@@ -225,6 +257,7 @@ class Assistant:
         Each command must refer to something the user actually said; small
         models otherwise invent facts and tick off items at random.
         """
+        rule_added = bool(added)
         added = [a.lower() for a in added]
         spoken = []
         for line in reply.splitlines():
@@ -236,12 +269,8 @@ class Assistant:
             if command != "FORGET" and not mentioned(arg.split("=")[-1], text, every=command == "ADD"):
                 continue
             if command == "PROJECT":
-                project = self.memory.get_project(arg)
-                if project is None:
-                    project = self.memory.create_project(arg)
-                    print(f"[New project: {project['name']}]")
-                self.switch_to(project)
-            elif command == "REMEMBER" and "=" in arg:
+                self.switch_to(self.find_or_create_project(arg))
+            elif command == "REMEMBER" and "=" in arg and not rule_added:
                 key, value = (part.strip() for part in arg.split("=", 1))
                 if key.lower() == "user_name" and value.lower() == self.name.lower():
                     continue  # small models confuse the user's name with their own
@@ -270,7 +299,7 @@ class Assistant:
         messages.append({"role": "user", "content": text + self.context()})
 
         response = ollama.chat(model=MODEL, messages=messages, keep_alive="30m",
-                               options={"num_predict": 200})
+                               think=THINK, options={"num_predict": 200})
         answer = self.apply_commands(response["message"]["content"], text, added)
         self.last_turn_added = len(self.memory.open_items(self.project["id"])) > items_before
 
@@ -280,11 +309,27 @@ class Assistant:
         return answer
 
 
+def model_loaded():
+    try:
+        return any(m.model == MODEL for m in ollama.ps().models)
+    except Exception:
+        return False
+
+
+def warm_up():
+    """Load the model into memory, so the first question doesn't wait for it.
+
+    Only loads: asking the model to generate here corrupts the next reply
+    (seen with Ollama 0.12.3 and Qwen 3).
+    """
+    ollama.chat(model=MODEL, messages=[], keep_alive="30m")
+
+
 def main():
     print("\n================================")
     print("  PERSONAL AI ASSISTANT")
     print("================================")
-    print("AI: Qwen 2.5 3B")
+    print(f"AI: {MODEL}")
     print("Speech: Whisper Tiny")
     print("Voice: macOS")
     print("\nEverything runs locally.")
@@ -294,7 +339,16 @@ def main():
     print(f"[Memory: {DB_PATH}]")
     print(f"[Project: {assistant.project['name']}]")
 
-    speak(f"Hello! {assistant.name} here, ready when you are.")
+    if model_loaded():
+        warm_up()
+        speak(f"Hello! {assistant.name} here, ready when you are.")
+    else:
+        message = "Give me a moment, I'm warming up. I'll tell you when I'm ready."
+        print(f"\nAssistant: {message}\n")
+        voice = subprocess.Popen(["say", "-v", "Daniel", message])  # talk while loading
+        warm_up()
+        voice.wait()
+        speak(f"{assistant.name} here, ready when you are. My first answer takes about a minute.")
 
     while True:
         try:

@@ -15,6 +15,27 @@ REQUIREMENTS
 - SoX
 - Daniel (Enhanced) macOS voice
 
+
+SETUP
+-----
+- installed ollama v0.12.3 DMG from github
+- `ollama pull qwen2.5:3b`
+- `cd ~ && git clone https://github.com/ggml-org/whisper.cpp.git`
+- `cd ~/whisper.cpp`
+- `cmake -B build`
+- `cmake --build build -j 4`
+- `sh ./models/download-ggml-model.sh base.en`
+- `brew install sox`
+- new terminal
+- `sudo mkdir -p /var/www/ai-personal-assistant`
+- `sudo chown -R $(whoami):staff /var/www/ai-personal-assistant`
+- `cd /var/www/ai-personal-assistant`
+- `python3 -m venv venv`
+- `source venv/bin/activate`
+- `pip install ollama`
+- `cd ~/whisper.cpp`
+- `sh ./models/download-ggml-model.sh tiny.en`
+
 VOICE SETUP
 -----------
 The assistant speaks with Daniel, a British-English macOS voice. Install
@@ -26,8 +47,7 @@ the Enhanced version for better quality:
    to download it.
 4. Set System Voice to Daniel (Enhanced).
 
-Check that it works:
-   say -v Daniel "Hello, this is a test."
+Check that it works. From terminal type: `say -v Daniel "Hello, this is a test."`
 
 STARTING THE ASSISTANT
 ----------------------
@@ -45,7 +65,7 @@ USING THE ASSISTANT
 4. Wait for the AI to process your request.
 5. The assistant will speak its response.
 
-Say "exit", "quit" or "goodbye" to end the session.
+Say "exit", "quit", "goodbye" or just CTRL+C to end the session.
 
 MEMORY AND PROJECTS
 -------------------
@@ -107,3 +127,19 @@ Internet access is only used for retrieving external information.
 COST
 ----
 Free. No AI subscriptions or paid API services.
+
+
+HOW IT WORKS
+------------
+- Qwen is the AI model (the LLM), a 2GB file of numbers. The brain.
+- Ollama loads Qwen into memory. Receives text, runs the model, sends back text.
+- `assistant.py` is the "harness" (the code wrapped around the AI model). Converts voice to text, handles memory, passes proper text into Ollama.
+
+I speak → Whisper writes it down → Winston builds the prompt → Ollama runs Qwen → Winston saves memory → `say` speaks the reply.
+
+Two parts are both called "ollama":
+
+- The Ollama app, which you installed. It does the actual work.
+- The ollama Python package in your venv. It's just a small connector that lets Python talk to the app.
+
+Without the Ollama app running, Winston fails with a connection error whenever it tries to think. Earlier, when I mentioned Splash, I meant it would replace this middle layer. On your Intel Mac, Ollama is the right choice.
