@@ -1,6 +1,8 @@
 
 import subprocess
 import os
+import signal
+import time
 import ollama
 import json
 import re
@@ -15,12 +17,24 @@ MODEL = "qwen3:4b-instruct"
 THINK = False if MODEL.startswith("qwen3") else None
 WHISPER = os.path.expanduser("~/whisper.cpp/build/bin/whisper-cli")
 WHISPER_MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-base.en.bin")
-# Give up on speech recognition after this many seconds. Unclear audio can make
-# Whisper retry for 20+ seconds, usually without getting it right anyway.
-WHISPER_TIMEOUT = 10
+# Give up on speech recognition after this many seconds. Normally it takes
+# 3-5 seconds, but when the Mac is busy even clear speech can take 15+.
+WHISPER_TIMEOUT = 30
+
+# The model sometimes adds emoji despite the prompt, and the voice reads them
+# aloud by name ("crescent moon"). Covers pictographs, symbols, dingbats, flags,
+# skin tones, and the joiners and variation selectors that combine them.
+EMOJI = re.compile(
+    "[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U00002B00-\U00002BFF"
+    "\U0001F1E6-\U0001F1FF\U0000FE00-\U0000FE0F\U0000200D\U000020E3]+"
+)
+
+def strip_emoji(text):
+    return re.sub(r" {2,}", " ", EMOJI.sub("", text)).strip()
 
 def speak(text):
     text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
+    text = strip_emoji(text)
     print(f"\nAssistant: {text}\n")
     subprocess.run(["say", "-v", "Daniel", text])
 
@@ -36,7 +50,9 @@ def transcribe(audio_file):
         os.remove(output + ".json")  # never read the previous result
     try:
         subprocess.run(
-            [WHISPER, "-m", WHISPER_MODEL, "-f", audio_file, "-np", "-ojf", "-of", output],
+            # -nf: don't retry unclear audio over and over (that took 20+ seconds and
+            # rarely helped); the confidence check asks you to repeat instead.
+            [WHISPER, "-m", WHISPER_MODEL, "-f", audio_file, "-np", "-nf", "-ojf", "-of", output],
             capture_output=True,
             timeout=WHISPER_TIMEOUT,
         )
@@ -77,29 +93,38 @@ def repeats_itself(text):
 
 
 def listen():
-    """Record until CTRL+C. Returns (text, clear), where clear is False if it was probably misheard."""
+    """Record from one ENTER to the next. Returns (text, clear), where clear is False if it was probably misheard."""
     input("\nPress ENTER when you're ready to speak...")
 
     audio_file = "/tmp/assistant_recording.wav"
     if os.path.exists(audio_file):
         os.remove(audio_file)  # never reuse the previous recording
 
-    print("Listening... Speak now. Press CTRL+C to stop recording.")
-
+    # Record in the microphone's own format, then convert to the 16 kHz
+    # mono Whisper needs. Asking the mic for 16 kHz mono directly makes
+    # rec print "can't set sample rate" warnings on most Macs.
+    recorder = subprocess.Popen([
+        "rec",
+        "-q",
+        "-b", "16",
+        audio_file,
+        "rate", "16k",
+        "channels", "1",
+    ])
     try:
-        # Record in the microphone's own format, then convert to the 16 kHz
-        # mono Whisper needs. Asking the mic for 16 kHz mono directly makes
-        # rec print "can't set sample rate" warnings on most Macs.
-        subprocess.run([
-            "rec",
-            "-q",
-            "-b", "16",
-            audio_file,
-            "rate", "16k",
-            "channels", "1",
-        ])
-    except KeyboardInterrupt:
-        pass
+        # rec takes about a second to start. Wait until audio is actually being
+        # written, so the start of what you say isn't lost.
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and recorder.poll() is None:
+            if os.path.exists(audio_file) and os.path.getsize(audio_file) > 44:  # past the WAV header
+                break
+            time.sleep(0.05)
+
+        input("Listening... Speak now. Press ENTER to stop.")
+    finally:
+        if recorder.poll() is None:
+            recorder.send_signal(signal.SIGINT)  # lets rec finish writing the file
+        recorder.wait()
 
     if not os.path.exists(audio_file):
         return "", False
@@ -372,7 +397,7 @@ class Assistant:
 
         response = ollama.chat(model=MODEL, messages=messages, keep_alive="30m",
                                think=THINK, options={"num_predict": 200})
-        reply = response["message"]["content"]
+        reply = strip_emoji(response["message"]["content"])  # kept out of history too
         if UNCLEAR.search(reply):
             # Misheard: don't act on it or keep it, so it can't pollute memory.
             print("[Model: message unclear]")

@@ -9,7 +9,7 @@ REQUIREMENTS
 ------------
 - macOS Monterey 12.7.6
 - Ollama 0.12.3
-- Qwen 2.5 3B
+- Qwen qwen3:4b-instruct
 - Python 3.14
 - whisper.cpp
 - SoX
@@ -60,8 +60,8 @@ STARTING THE ASSISTANT
 USING THE ASSISTANT
 -------------------
 1. Press ENTER when prompted.
-2. Speak into your microphone.
-3. Press CTRL+C to stop recording.
+2. Wait for "Speak now", then speak into your microphone.
+3. Press ENTER again to stop recording.
 4. Wait for the AI to process your request.
 5. The assistant will speak its response.
 
