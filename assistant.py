@@ -122,6 +122,8 @@ HISTORY_LIMIT = 6  # earlier messages per project sent to the model
 SYSTEM_PROMPT = """You are a personal voice assistant running locally on the user's Mac.
 Your replies are spoken aloud: use plain conversational sentences, no markdown, lists or emoji.
 Be friendly and concise. Always follow the user's stated preferences, such as brevity or sarcasm.
+Answer, then stop. Never end with an offer or invitation such as "Let me know if you need anything",
+"Anything else?" or "How can I help?". Only ask a question when you genuinely need an answer.
 
 The user's messages come from speech recognition, which sometimes mishears words.
 If a message makes no sense, do not guess what it means: briefly ask the user to repeat it,
@@ -186,6 +188,23 @@ def mentioned(phrase, text, every=False):
     said = normalize(text)
     found = [w in said for w in words]
     return bool(found) and (all(found) if every else any(found))
+
+
+# Conversation-extending filler the small model tends to add at the end anyway.
+FILLER = re.compile(
+    r"^(?:just |so |and |but )?(?:let me know|feel free|anything else|is there anything|"
+    r"what else|how (?:else )?can i (?:help|assist)|need anything|if you need|"
+    r"just (?:say|ask)|happy to help|hope (?:this|that) helps|i'?m here (?:if|whenever|to help))",
+    re.IGNORECASE,
+)
+
+
+def drop_trailing_filler(reply):
+    """Remove closing offers like "Let me know if you'd like to add anything!" from the end."""
+    sentences = re.split(r"(?<=[.!?])\s+", reply.strip())
+    while len(sentences) > 1 and FILLER.match(sentences[-1].strip(" -—")):
+        sentences.pop()
+    return " ".join(sentences)
 
 
 def normalize(text):
@@ -296,7 +315,8 @@ class Assistant:
             f"Projects: {projects}\n"
             f"Current project: {self.project['name']}\n"
             f"Current project's list: {items or 'empty'}\n"
-            f"Reply style: {style}. Keep it to one to three spoken sentences unless asked for more."
+            f"Reply style: {style}. Keep it to one to three spoken sentences unless asked for more. "
+            "Answer, then stop: no offers or follow-up questions."
         )
 
     def apply_commands(self, reply, text, added):
@@ -335,7 +355,7 @@ class Assistant:
             elif command == "DONE" and not any(mentioned(arg, a) for a in added):
                 if self.memory.complete_item(self.project["id"], arg):
                     print(f"[Removed from {self.project['name']}: {arg}]")
-        return "\n".join(spoken).strip() or "Done."
+        return drop_trailing_filler("\n".join(spoken)) or "Done."
 
     def think(self, text):
         project_before = self.project
