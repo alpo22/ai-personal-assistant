@@ -34,7 +34,7 @@ INSTALLATION
        scp oldmac:/path/to/ai-personal-assistant/winston.db .
 
 Which AI model?
-The model is set by MODEL at the top of assistant.py: qwen3:8b on Apple
+The model is set by MODEL at the top of assistant.py: qwen3.5:9b on Apple
 Silicon, qwen3:4b-instruct on Intel. To try another, change MODEL and run
 ./setup.sh again to download it. With 16 GB of memory, about 12B is the
 largest that fits (for example gemma3:12b).

@@ -1,6 +1,4 @@
-- push to github
 - move to the M1: clone, ./setup.sh, copy winston.db across (see README > INSTALLATION)
-  - try gemma3:12b against qwen3:8b and keep whichever talks better
 
 After the move to the M1 (in order of payoff):
 1. Better voice: replace `say` with Kokoro TTS (or Piper, which is faster but sounds

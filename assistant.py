@@ -20,7 +20,7 @@ PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Other models to try: "gemma3:12b", "llama3.1:8b". Older options: "qwen2.5:3b",
 # "gemma3:4b" (needs a newer Ollama than 0.12.3).
 if platform.machine() == "arm64":
-    MODEL = "qwen3:8b"
+    MODEL = "qwen3.5:9b"
 else:
     MODEL = "qwen3:4b-instruct"  # Intel Macs run on the CPU, so keep it small
 THINK = False if MODEL.startswith("qwen3") else None  # skip qwen3's slow "thinking" step
