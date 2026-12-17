@@ -7,55 +7,59 @@ No AI subscriptions or cloud AI services required.
 
 REQUIREMENTS
 ------------
-- macOS Monterey 12.7.6
-- Ollama 0.12.3
-- Qwen qwen3:4b-instruct
-- Python 3.14
-- whisper.cpp
-- SoX
-- Daniel (Enhanced) macOS voice
+- A Mac. Apple Silicon (M1 or newer) runs the model on the GPU and answers
+  in a second or two. Intel Macs work too, but take 10-30 seconds an answer.
+- Homebrew (https://brew.sh)
+- Python 3.9 or newer (macOS includes one)
+- A microphone and speakers
 
+setup.sh installs the rest with Homebrew: Ollama, whisper.cpp and SoX.
 
-SETUP
------
-- installed ollama v0.12.3 DMG from github
-- `ollama pull qwen2.5:3b`
-- `cd ~ && git clone https://github.com/ggml-org/whisper.cpp.git`
-- `cd ~/whisper.cpp`
-- `cmake -B build`
-- `cmake --build build -j 4`
-- `sh ./models/download-ggml-model.sh base.en`
-- `brew install sox`
-- new terminal
-- `sudo mkdir -p /var/www/ai-personal-assistant`
-- `sudo chown -R $(whoami):staff /var/www/ai-personal-assistant`
-- `cd /var/www/ai-personal-assistant`
-- `python3 -m venv venv`
-- `source venv/bin/activate`
-- `pip install ollama`
-- `cd ~/whisper.cpp`
-- `sh ./models/download-ggml-model.sh tiny.en`
+INSTALLATION
+------------
+1. Clone the project anywhere you like:
+       git clone https://github.com/<you>/ai-personal-assistant.git ~/code/winston
+       cd ~/code/winston
+
+2. Run the setup script:
+       ./setup.sh
+
+   It installs the tools, downloads the Whisper model into models/, creates
+   the Python environment (venv/) from requirements.txt, starts Ollama and
+   downloads the AI model. It's safe to run again; finished steps are skipped.
+
+3. Install the Daniel (Enhanced) voice (see VOICE SETUP below).
+
+4. Moving from another Mac? Copy your memory across, or Winston starts fresh:
+       scp oldmac:/path/to/ai-personal-assistant/winston.db .
+
+Which AI model?
+The model is set by MODEL at the top of assistant.py: qwen3:8b on Apple
+Silicon, qwen3:4b-instruct on Intel. To try another, change MODEL and run
+./setup.sh again to download it. With 16 GB of memory, about 12B is the
+largest that fits (for example gemma3:12b).
 
 VOICE SETUP
 -----------
 The assistant speaks with Daniel, a British-English macOS voice. Install
 the Enhanced version for better quality:
 
-1. Open System Preferences > Accessibility > Spoken Content.
-2. Next to System Voice, choose Customize...
-3. Under English (United Kingdom), tick Daniel (Enhanced) and click OK
-   to download it.
-4. Set System Voice to Daniel (Enhanced).
+1. Open System Settings > Accessibility > Spoken Content.
+   (On macOS 12 and older: System Preferences > Accessibility > Spoken Content.)
+2. Next to System Voice, choose Manage Voices... (or Customize...).
+3. Under English (United Kingdom), tick Daniel (Enhanced) and download it.
 
 Check that it works. From terminal type: `say -v Daniel "Hello, this is a test."`
 
 STARTING THE ASSISTANT
 ----------------------
-1. Open Terminal.
-2. Navigate to the project:          cd /var/www/ai-personal-assistant
-3. Activate the Python environment:  source venv/bin/activate
-4. Make sure Ollama is running.
-5. Start the assistant:              python assistant.py
+    cd ~/code/winston
+    source venv/bin/activate
+    python assistant.py
+
+Ollama must be running. If you installed it with setup.sh, it starts
+automatically at login. The first time, macOS asks to let your terminal use
+the microphone. Allow it.
 
 USING THE ASSISTANT
 -------------------
@@ -105,24 +109,27 @@ Inspect the memory:
 
 TESTING
 -------
-Test Ollama:
-   ollama run qwen2.5:3b
+Test Ollama with the configured model:
+   python test_ollama.py
 
 Test speech:
    say -v Daniel "Hello, this is a test."
 
 PROJECT STRUCTURE
 -----------------
-/var/www/ai-personal-assistant/
-    assistant.py      voice loop and thinking
-    memory.py         SQLite storage
-    winston.db        your memory (created on first run, not in git)
+ai-personal-assistant/
+    assistant.py       voice loop and thinking
+    memory.py          SQLite storage
+    setup.sh           installs everything
+    requirements.txt   Python packages
     test_ollama.py
     README.md
-    venv/
+    winston.db         your memory (created on first run, not in git)
+    models/            Whisper model (downloaded by setup.sh, not in git)
+    venv/              Python environment (created by setup.sh, not in git)
 
-Whisper is installed separately in:
-   ~/whisper.cpp/
+whisper-cli is installed by Homebrew. A whisper.cpp built by hand in
+~/whisper.cpp/ also works.
 
 PRIVACY
 -------

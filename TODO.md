@@ -1,27 +1,29 @@
 - push to github
-- get it to stop talking when i interrupt it
-- Reminders are stored but never announced: speak due reminders at the right time.
-- Each message takes 10-30s because the model runs on CPU. I could use the M1 for this:
-  - it'd be 5-10x faster
-  - i could use a bigger model
+- move to the M1: clone, ./setup.sh, copy winston.db across (see README > INSTALLATION)
+  - try gemma3:12b against qwen3:8b and keep whichever talks better
 
-- can this be packaged up so its easier to share? docker?
+After the move to the M1 (in order of payoff):
+1. Better voice: replace `say` with Kokoro TTS (or Piper, which is faster but sounds
+   about as good as Daniel). Python then controls playback, which also makes
+   interrupting easier.
+2. Record with `sounddevice` instead of rec/SoX. The audio lands in Python as it comes in,
+   which unlocks:
+   - Stop recording automatically when you finish speaking.
+   - Avoid pressing Enter each time.
+   - Allow interruptions while it's speaking (get it to stop talking when i interrupt it).
+   - Later: a wake word, such as "Hey Winston".
+3. Skills:
+   - Reminders are stored but never announced: speak due reminders at the right time.
+   - to do list
+   - shopping list
+   - access google calendar
+   - answer questions about weather
+   - gas prices
+   - find answers on the internet
+4. Start automatically when the Mac boots, and run in the background.
 
-What skills do i want it to?
-- to do list
-- reminders
-- shopping list
-- access google calendar
-- answer questions about weather
-- gas prices
-- find answers on the internet
-
-Improve interaction:
-- Stop recording automatically when you finish speaking.
-- Avoid pressing Enter each time.
-- Add a wake word, such as "Hey Winston".
-- Allow interruptions while it's speaking.
-- external speaker/listener (by button), maybe raspberry pi
-- Start automatically when the Mac boots.
-- Run in the background.
-- could get a better voice with `pip install piper-tts` or `Kokoro TTS`
+Someday:
+- external speaker/listener (by button), maybe raspberry pi. If so, Docker makes sense
+  there (Linux can pass the sound card into a container), once steps 1 and 2 have
+  removed the macOS-only parts.
+- M5: same as the M1 move, then bump MODEL to something bigger.
