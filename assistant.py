@@ -87,13 +87,16 @@ def listen():
     print("Listening... Speak now. Press CTRL+C to stop recording.")
 
     try:
+        # Record in the microphone's own format, then convert to the 16 kHz
+        # mono Whisper needs. Asking the mic for 16 kHz mono directly makes
+        # rec print "can't set sample rate" warnings on most Macs.
         subprocess.run([
             "rec",
             "-q",
-            "-r", "16000",
-            "-c", "1",
             "-b", "16",
-            audio_file
+            audio_file,
+            "rate", "16k",
+            "channels", "1",
         ])
     except KeyboardInterrupt:
         pass
