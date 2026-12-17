@@ -61,25 +61,37 @@ fi
 
 # 4. Python -----------------------------------------------------------------
 step "Setting up Python"
-# Kokoro's onnxruntime needs Python 3.10+. macOS's own python3 is 3.9, so
-# prefer a newer one, and install it with Homebrew if there isn't one.
-new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
-PYTHON=""
-for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
-    if command -v "$candidate" >/dev/null && new_enough "$candidate"; then
-        PYTHON=$(command -v "$candidate")
-        break
-    fi
-done
+# Kokoro's onnxruntime only has builds for Python 3.10 to 3.14 (not macOS's
+# own 3.9, nor 3.15 yet). Plain python3 could be either, so look for these
+# versions by name, and install the newest with Homebrew if none is found.
+# When onnxruntime supports a newer Python, add it here.
+PYTHON_VERSIONS="3.14 3.13 3.12 3.11 3.10"
+supported() {
+    local version
+    version=$("$1" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null) || return 1
+    case " $PYTHON_VERSIONS " in *" $version "*) return 0 ;; *) return 1 ;; esac
+}
+find_python() {
+    local version path
+    for version in $PYTHON_VERSIONS; do
+        for path in "$(brew --prefix)/bin/python$version" "$(command -v "python$version" || true)"; do
+            # Skip this project's own venv, which is on PATH if it's activated.
+            case "$path" in "$PWD/venv/"*|"") continue ;; esac
+            if [ -x "$path" ] && supported "$path"; then echo "$path"; return; fi
+        done
+    done
+}
+PYTHON=$(find_python)
 if [ -z "$PYTHON" ]; then
-    echo "Python 3.10 or newer is needed. Installing it with Homebrew."
-    brew install python
-    PYTHON="$(brew --prefix)/bin/python3"
-    new_enough "$PYTHON" || fail "Could not find Python 3.10 or newer after installing it."
+    NEWEST=${PYTHON_VERSIONS%% *}
+    echo "Python $NEWEST is needed. Installing it with Homebrew."
+    brew install "python@$NEWEST"
+    PYTHON=$(find_python)
+    [ -n "$PYTHON" ] || fail "Could not find Python $NEWEST after installing it."
 fi
 echo "Using $("$PYTHON" --version) ($PYTHON)"
-if [ -d venv ] && ! new_enough venv/bin/python; then
-    echo "The existing venv uses an older Python. Rebuilding it."
+if [ -d venv ] && ! supported venv/bin/python; then
+    echo "The existing venv uses $(venv/bin/python --version 2>&1 || echo 'a missing Python'). Rebuilding it."
     rm -rf venv
 fi
 [ -d venv ] || "$PYTHON" -m venv venv

@@ -1,7 +1,7 @@
 """Text to speech: Kokoro (bm_george) on Apple Silicon, macOS `say` elsewhere.
 
 Kokoro runs locally through onnxruntime, which needs Apple Silicon, macOS 13
-or newer and Python 3.10+. setup.sh downloads its model files into models/.
+or newer and Python 3.10-3.14. setup.sh downloads its model files into models/.
 Where Kokoro can't run (an Intel Mac, or the model files are missing), Winston
 uses `say` instead.
 """
