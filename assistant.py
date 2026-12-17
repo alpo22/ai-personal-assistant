@@ -8,8 +8,10 @@ import json
 import re
 import platform
 import shutil
+import threading
 from datetime import datetime
 
+import voice
 from memory import Memory, DB_PATH
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -60,7 +62,7 @@ def speak(text):
     text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
     text = strip_emoji(text)
     print(f"\nAssistant: {text}\n")
-    subprocess.run(["say", "-v", "Daniel", text])
+    voice.say(text)
 
 # Below this average word confidence (0 to 1), Winston asks you to repeat.
 # Clear speech scores about 0.85-0.95; gibberish and mishearing about 0.6 or lower.
@@ -459,7 +461,7 @@ def main():
     print("================================")
     print(f"AI: {MODEL}")
     print(f"Speech: Whisper {os.path.basename(WHISPER_MODEL)}")
-    print("Voice: macOS")
+    print(f"Voice: {voice.load()}")
     print("\nEverything runs locally.")
     print("Press CTRL+C to exit.")
 
@@ -472,10 +474,10 @@ def main():
         speak(f"Hello! {assistant.name} here, ready when you are.")
     else:
         message = "Give me a moment, I'm warming up. I'll tell you when I'm ready."
-        print(f"\nAssistant: {message}\n")
-        voice = subprocess.Popen(["say", "-v", "Daniel", message])  # talk while loading
+        greeting = threading.Thread(target=speak, args=(message,))  # talk while loading
+        greeting.start()
         warm_up()
-        voice.wait()
+        greeting.join()
         speak(f"{assistant.name} here, ready when you are. My first answer takes about a minute.")
 
     while True:
