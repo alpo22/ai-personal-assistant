@@ -1,9 +1,9 @@
 - move to the M1: clone, ./setup.sh, copy winston.db across (see README > INSTALLATION)
 
 After the move to the M1 (in order of payoff):
-1. Better voice: replace `say` with Kokoro TTS (or Piper, which is faster but sounds
-   about as good as Daniel). Python then controls playback, which also makes
-   interrupting easier.
+1. Kokoro voice (voice.py) is written but untested: it can't run on the Intel Mac.
+   On the M1, check it sounds right and how long it waits before speaking.
+   Needs macOS 14+ there.
 2. Record with `sounddevice` instead of rec/SoX. The audio lands in Python as it comes in,
    which unlocks:
    - Stop recording automatically when you finish speaking.

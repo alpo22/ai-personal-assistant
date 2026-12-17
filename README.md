@@ -24,11 +24,12 @@ INSTALLATION
 2. Run the setup script:
        ./setup.sh
 
-   It installs the tools, downloads the Whisper model into models/, creates
-   the Python environment (venv/) from requirements.txt, starts Ollama and
-   downloads the AI model. It's safe to run again; finished steps are skipped.
+   It installs the tools, downloads the Whisper model and (on Apple Silicon)
+   the Kokoro voice into models/, creates the Python environment (venv/) from
+   requirements.txt, starts Ollama and downloads the AI model. It's safe to
+   run again; finished steps are skipped.
 
-3. Install the Daniel (Enhanced) voice (see VOICE SETUP below).
+3. Intel Macs only: install the Daniel (Enhanced) voice (see VOICE SETUP below).
 
 4. Moving from another Mac? Copy your memory across, or Winston starts fresh:
        scp oldmac:/path/to/ai-personal-assistant/winston.db .
@@ -41,8 +42,13 @@ largest that fits (for example gemma3:12b).
 
 VOICE SETUP
 -----------
-The assistant speaks with Daniel, a British-English macOS voice. Install
-the Enhanced version for better quality:
+On Apple Silicon (macOS 14 or newer), Winston speaks with Kokoro, a local
+text-to-speech model, using the British voice bm_george. setup.sh downloads
+it; nothing else to do. To change the voice or speed, edit VOICE and SPEED
+at the top of voice.py.
+
+Kokoro can't run on Intel Macs, so there Winston uses Daniel, a British-English
+macOS voice. Install the Enhanced version for better quality:
 
 1. Open System Settings > Accessibility > Spoken Content.
    (On macOS 12 and older: System Preferences > Accessibility > Spoken Content.)
@@ -113,19 +119,20 @@ Test Ollama with the configured model:
    python test_ollama.py
 
 Test speech:
-   say -v Daniel "Hello, this is a test."
+   python -c 'import voice; print(voice.load()); voice.say("Hello, this is a test.")'
 
 PROJECT STRUCTURE
 -----------------
 ai-personal-assistant/
     assistant.py       voice loop and thinking
+    voice.py           text to speech (Kokoro, or `say` on Intel)
     memory.py          SQLite storage
     setup.sh           installs everything
     requirements.txt   Python packages
     test_ollama.py
     README.md
     winston.db         your memory (created on first run, not in git)
-    models/            Whisper model (downloaded by setup.sh, not in git)
+    models/            Whisper and Kokoro models (downloaded by setup.sh, not in git)
     venv/              Python environment (created by setup.sh, not in git)
 
 whisper-cli is installed by Homebrew. A whisper.cpp built by hand in
@@ -148,7 +155,7 @@ HOW IT WORKS
 - Ollama loads Qwen into memory. Receives text, runs the model, sends back text.
 - `assistant.py` is the "harness" (the code wrapped around the AI model). Converts voice to text, handles memory, passes proper text into Ollama.
 
-I speak → Whisper writes it down → Winston builds the prompt → Ollama runs Qwen → Winston saves memory → `say` speaks the reply.
+I speak → Whisper writes it down → Winston builds the prompt → Ollama runs Qwen → Winston saves memory → Kokoro speaks the reply.
 
 Two parts are both called "ollama":
 

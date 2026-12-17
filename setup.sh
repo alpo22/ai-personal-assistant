@@ -74,18 +74,32 @@ step "Downloading the AI model ($MODEL)"
 ollama pull "$MODEL"
 
 # 6. Voice ------------------------------------------------------------------
-step "Checking the voice"
-if say -v '?' | grep -q '^Daniel'; then
-    echo "Daniel is installed."
+if [ "$(uname -m)" = "arm64" ]; then
+    step "Downloading the Kokoro voice"
+    KOKORO_URL="https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0"
+    for file in kokoro-v1.0.onnx voices-v1.0.bin; do
+        if [ -s "models/$file" ]; then
+            echo "$file already downloaded."
+        else
+            curl -L --fail --progress-bar -o "models/$file.part" "$KOKORO_URL/$file"
+            mv "models/$file.part" "models/$file"
+        fi
+    done
 else
-    echo "Daniel is missing. Winston will fail to speak until you install it."
-fi
-cat <<'EOF'
+    # Kokoro needs Apple Silicon, so Intel Macs use the macOS Daniel voice.
+    step "Checking the voice"
+    if say -v '?' | grep -q '^Daniel'; then
+        echo "Daniel is installed."
+    else
+        echo "Daniel is missing. Winston will fail to speak until you install it."
+    fi
+    cat <<'EOF'
 For the best voice, install Daniel (Enhanced). This can't be scripted:
   System Settings > Accessibility > Spoken Content > System Voice >
   Manage Voices... > English (United Kingdom) > Daniel (Enhanced)
 
 EOF
+fi
 
 step "All set. Start Winston with:"
 echo "  source venv/bin/activate && python assistant.py"

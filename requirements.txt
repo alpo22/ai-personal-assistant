@@ -1,1 +1,6 @@
 ollama==0.6.5
+sounddevice==0.5.6
+numpy==2.5.5
+# Kokoro voice: Apple Silicon only (its onnxruntime needs macOS 14+).
+# Intel Macs fall back to the macOS `say` voice.
+kokoro-onnx==0.4.7; platform_machine == "arm64"
