@@ -61,9 +61,28 @@ fi
 
 # 4. Python -----------------------------------------------------------------
 step "Setting up Python"
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' \
-    || fail "Python 3.9 or newer is needed. Try: brew install python"
-[ -d venv ] || python3 -m venv venv
+# Kokoro's onnxruntime needs Python 3.10+. macOS's own python3 is 3.9, so
+# prefer a newer one, and install it with Homebrew if there isn't one.
+new_enough() { "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
+PYTHON=""
+for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
+    if command -v "$candidate" >/dev/null && new_enough "$candidate"; then
+        PYTHON=$(command -v "$candidate")
+        break
+    fi
+done
+if [ -z "$PYTHON" ]; then
+    echo "Python 3.10 or newer is needed. Installing it with Homebrew."
+    brew install python
+    PYTHON="$(brew --prefix)/bin/python3"
+    new_enough "$PYTHON" || fail "Could not find Python 3.10 or newer after installing it."
+fi
+echo "Using $("$PYTHON" --version) ($PYTHON)"
+if [ -d venv ] && ! new_enough venv/bin/python; then
+    echo "The existing venv uses an older Python. Rebuilding it."
+    rm -rf venv
+fi
+[ -d venv ] || "$PYTHON" -m venv venv
 venv/bin/pip install --quiet --upgrade pip
 venv/bin/pip install --quiet -r requirements.txt
 echo "Done."

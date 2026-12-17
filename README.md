@@ -42,7 +42,7 @@ largest that fits (for example gemma3:12b).
 
 VOICE SETUP
 -----------
-On Apple Silicon (macOS 14 or newer), Winston speaks with Kokoro, a local
+On Apple Silicon (macOS 13 or newer), Winston speaks with Kokoro, a local
 text-to-speech model, using the British voice bm_george. setup.sh downloads
 it; nothing else to do. To change the voice or speed, edit VOICE and SPEED
 at the top of voice.py.
