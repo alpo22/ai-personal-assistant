@@ -2,6 +2,7 @@
 import subprocess
 import os
 import ollama
+import json
 import re
 from datetime import datetime
 
@@ -13,17 +14,75 @@ from memory import Memory, DB_PATH
 MODEL = "qwen3:4b-instruct"
 THINK = False if MODEL.startswith("qwen3") else None
 WHISPER = os.path.expanduser("~/whisper.cpp/build/bin/whisper-cli")
-WHISPER_MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-tiny.en.bin")
+WHISPER_MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-base.en.bin")
+# Give up on speech recognition after this many seconds. Unclear audio can make
+# Whisper retry for 20+ seconds, usually without getting it right anyway.
+WHISPER_TIMEOUT = 10
 
 def speak(text):
     text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
     print(f"\nAssistant: {text}\n")
     subprocess.run(["say", "-v", "Daniel", text])
 
+# Below this average word confidence (0 to 1), Winston asks you to repeat.
+# Clear speech scores about 0.85-0.95; gibberish and mishearing about 0.6 or lower.
+MIN_CONFIDENCE = 0.65
+
+
+def transcribe(audio_file):
+    """Turn a recording into text. Returns (text, confidence from 0 to 1)."""
+    output = audio_file.rsplit(".", 1)[0]
+    if os.path.exists(output + ".json"):
+        os.remove(output + ".json")  # never read the previous result
+    try:
+        subprocess.run(
+            [WHISPER, "-m", WHISPER_MODEL, "-f", audio_file, "-np", "-ojf", "-of", output],
+            capture_output=True,
+            timeout=WHISPER_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"[Speech recognition took over {WHISPER_TIMEOUT} seconds, gave up]")
+        return "", 0.0
+    try:
+        with open(output + ".json") as f:
+            segments = json.load(f)["transcription"]
+    except (OSError, ValueError, KeyError):
+        return "", 0.0
+
+    # Drop non-speech markers such as [BLANK_AUDIO], (music) or *coughs*.
+    text = " ".join(segment["text"].strip() for segment in segments)
+    text = re.sub(r"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*", "", text).strip()
+
+    # Score whole words, not Whisper's word pieces: a made-up word like
+    # "Braggans" (Br 65%, agg 100%, ans 64%) scores 65% x 100% x 64% = 42%.
+    # Punctuation and Whisper's internal markers like [_BEG_] are skipped.
+    words = []
+    for segment in segments:
+        for token in segment["tokens"]:
+            piece = token["text"]
+            if piece.startswith("[_") or not re.search(r"[A-Za-z0-9]", piece):
+                continue
+            if piece.startswith(" ") or not words:
+                words.append(token["p"])  # start of a new word
+            else:
+                words[-1] *= token["p"]   # another piece of the same word
+    confidence = sum(words) / len(words) if words else 0.0
+    return text, confidence
+
+
+def repeats_itself(text):
+    """Whisper sometimes invents text from noise, often the same sentence twice."""
+    sentences = [s.strip().lower() for s in re.split(r"[.!?]+", text) if len(s.strip()) > 3]
+    return len(sentences) > 1 and len(set(sentences)) < len(sentences)
+
+
 def listen():
+    """Record until CTRL+C. Returns (text, clear), where clear is False if it was probably misheard."""
     input("\nPress ENTER when you're ready to speak...")
 
     audio_file = "/tmp/assistant_recording.wav"
+    if os.path.exists(audio_file):
+        os.remove(audio_file)  # never reuse the previous recording
 
     print("Listening... Speak now. Press CTRL+C to stop recording.")
 
@@ -40,29 +99,13 @@ def listen():
         pass
 
     if not os.path.exists(audio_file):
-        return ""
+        return "", False
 
     print("Processing your speech...")
+    text, confidence = transcribe(audio_file)
+    print(f"[Heard with {confidence:.0%} confidence]")
+    return text, confidence >= MIN_CONFIDENCE and not repeats_itself(text)
 
-    result = subprocess.run([
-        WHISPER,
-        "-m", WHISPER_MODEL,
-        "-f", audio_file,
-        "--no-timestamps",
-        "-nt"
-    ], capture_output=True, text=True)
-
-    # Whisper writes transcription to stderr in some versions.
-    transcription = result.stdout.strip() or result.stderr.strip()
-
-    # Remove diagnostic output if present.
-    lines = [
-        line.strip()
-        for line in transcription.splitlines()
-        if line.strip() and not line.startswith("[")
-    ]
-
-    return " ".join(lines)
 
 # ---------------------------------------------------------------------------
 # Thinking: one model call per turn. Winston replies and appends command
@@ -79,6 +122,10 @@ HISTORY_LIMIT = 6  # earlier messages per project sent to the model
 SYSTEM_PROMPT = """You are a personal voice assistant running locally on the user's Mac.
 Your replies are spoken aloud: use plain conversational sentences, no markdown, lists or emoji.
 Be friendly and concise. Always follow the user's stated preferences, such as brevity or sarcasm.
+
+The user's messages come from speech recognition, which sometimes mishears words.
+If a message makes no sense, do not guess what it means: briefly ask the user to repeat it,
+and add the command line UNCLEAR.
 
 Conversations are sorted into projects (ongoing topics such as a shopping list, the user's diet or health).
 Each user message ends with a CONTEXT block containing your name, facts about the user, the projects and
@@ -98,6 +145,7 @@ REMEMBER: <key> = <value>
 
 Never write commands for things the user did not say."""
 
+UNCLEAR = re.compile(r"\bUNCLEAR\b[.:!,]?\s*")
 COMMAND = re.compile(r"^\W*(PROJECT|REMEMBER|FORGET|ADD|DONE)\s*:\s*(.+?)[\s.,;:!?]*$", re.IGNORECASE)
 
 
@@ -290,6 +338,7 @@ class Assistant:
         return "\n".join(spoken).strip() or "Done."
 
     def think(self, text):
+        project_before = self.project
         self.route_by_keyword(text)
         items_before = len(self.memory.open_items(self.project["id"]))
         added = self.apply_rules(text)
@@ -300,7 +349,14 @@ class Assistant:
 
         response = ollama.chat(model=MODEL, messages=messages, keep_alive="30m",
                                think=THINK, options={"num_predict": 200})
-        answer = self.apply_commands(response["message"]["content"], text, added)
+        reply = response["message"]["content"]
+        if UNCLEAR.search(reply):
+            # Misheard: don't act on it or keep it, so it can't pollute memory.
+            print("[Model: message unclear]")
+            self.switch_to(project_before)
+            return UNCLEAR.sub("", reply).strip() or "Sorry, could you say that again?"
+
+        answer = self.apply_commands(reply, text, added)
         self.last_turn_added = len(self.memory.open_items(self.project["id"])) > items_before
 
         # Saved after commands run, so a new topic's first message lands in its new project.
@@ -330,7 +386,7 @@ def main():
     print("  PERSONAL AI ASSISTANT")
     print("================================")
     print(f"AI: {MODEL}")
-    print("Speech: Whisper Tiny")
+    print(f"Speech: Whisper {os.path.basename(WHISPER_MODEL)}")
     print("Voice: macOS")
     print("\nEverything runs locally.")
     print("Press CTRL+C to exit.")
@@ -352,13 +408,17 @@ def main():
 
     while True:
         try:
-            text = listen()
+            text, clear = listen()
 
             if not text:
-                print("I didn't catch that. Let's try again.")
+                speak("Sorry, I didn't catch that. Could you say it again?")
                 continue
 
             print(f"\nYou: {text}")
+
+            if not clear:
+                speak("Sorry, I didn't catch that clearly. Could you say it again?")
+                continue
 
             if text.lower().strip(" .!?") in ["exit", "quit", "goodbye"]:
                 speak("Goodbye!")

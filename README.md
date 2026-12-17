@@ -67,6 +67,12 @@ USING THE ASSISTANT
 
 Say "exit", "quit", "goodbye" or just CTRL+C to end the session.
 
+If Winston probably misheard you, it asks you to say it again instead of
+guessing. It checks two things: Whisper's confidence in its transcript (shown
+as [Heard with 87% confidence]), and whether the words make sense. Misheard
+messages are not saved to memory. To make it more or less fussy, change
+MIN_CONFIDENCE in assistant.py (default 0.65).
+
 MEMORY AND PROJECTS
 -------------------
 The assistant is called Winston. Everything is stored in winston.db (SQLite)
