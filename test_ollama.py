@@ -1,7 +1,9 @@
 import ollama
 
+from assistant import MODEL
+
 response = ollama.chat(
-    model="qwen2.5:3b",
+    model=MODEL,
     messages=[
         {
             "role": "user",

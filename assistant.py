@@ -6,17 +6,41 @@ import time
 import ollama
 import json
 import re
+import platform
+import shutil
 from datetime import datetime
 
 from memory import Memory, DB_PATH
 
+PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
+
 # Configuration
-# MODEL = "qwen2.5:3b"
-# MODEL = "gemma3:4b"  needs newer ollama
-MODEL = "qwen3:4b-instruct"
-THINK = False if MODEL.startswith("qwen3") else None
-WHISPER = os.path.expanduser("~/whisper.cpp/build/bin/whisper-cli")
-WHISPER_MODEL = os.path.expanduser("~/whisper.cpp/models/ggml-base.en.bin")
+# The model to use. setup.sh pulls whatever is set here. Apple Silicon Macs run
+# it on the GPU, so they get a bigger model. On 16 GB, about 12B is the ceiling.
+# Other models to try: "gemma3:12b", "llama3.1:8b". Older options: "qwen2.5:3b",
+# "gemma3:4b" (needs a newer Ollama than 0.12.3).
+if platform.machine() == "arm64":
+    MODEL = "qwen3:8b"
+else:
+    MODEL = "qwen3:4b-instruct"  # Intel Macs run on the CPU, so keep it small
+THINK = False if MODEL.startswith("qwen3") else None  # skip qwen3's slow "thinking" step
+
+# Speech recognition. setup.sh installs whisper-cli with Homebrew and downloads
+# the model into models/. Falls back to a whisper.cpp built in ~/whisper.cpp.
+WHISPER_MODEL_NAME = "ggml-base.en.bin"
+
+
+def find_whisper():
+    """Return (whisper-cli path, model path), preferring the setup.sh install."""
+    legacy = os.path.expanduser("~/whisper.cpp")
+    cli = shutil.which("whisper-cli") or os.path.join(legacy, "build/bin/whisper-cli")
+    model = os.path.join(PROJECT_DIR, "models", WHISPER_MODEL_NAME)
+    if not os.path.exists(model):
+        model = os.path.join(legacy, "models", WHISPER_MODEL_NAME)
+    return cli, model
+
+
+WHISPER, WHISPER_MODEL = find_whisper()
 # Give up on speech recognition after this many seconds. Normally it takes
 # 3-5 seconds, but when the Mac is busy even clear speech can take 15+.
 WHISPER_TIMEOUT = 30
