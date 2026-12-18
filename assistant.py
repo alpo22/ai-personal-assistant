@@ -5,7 +5,9 @@ import ollama
 import json
 import re
 import platform
+import queue
 import shutil
+import sys
 import threading
 from datetime import datetime
 
@@ -57,21 +59,60 @@ EMOJI = re.compile(
 def strip_emoji(text):
     return re.sub(r" {2,}", " ", EMOJI.sub("", text)).strip()
 
-# Set up in main(): the microphone stays open all session.
-mic = None
+# Seconds to wait for you to start talking after you press ENTER, and after
+# Winston replies (so you can follow up without pressing ENTER).
+WAIT_AFTER_ENTER = 8
+WAIT_FOR_FOLLOW_UP = 5
+
+
+class EnterKey:
+    """Notices ENTER presses in the background, so ENTER can also interrupt Winston."""
+
+    def __init__(self):
+        self.presses = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        while sys.stdin.readline():  # "" means the terminal closed
+            self.presses.put(True)
+
+    def clear(self):
+        """Forget presses made while Winston was busy."""
+        while not self.presses.empty():
+            self.presses.get_nowait()
+
+    def pressed(self, timeout):
+        try:
+            return self.presses.get(timeout=timeout)
+        except queue.Empty:
+            return False
+
+    def wait(self):
+        while not self.pressed(0.5):  # short waits, so CTRL+C still works
+            pass
+
+
+# Set up in main(), so importing this file (setup.sh does) doesn't read the keyboard.
+enter = None
+mic = Microphone()
 
 
 def speak(text):
-    """Say text aloud, stopping if you talk over it. Returns False if interrupted."""
+    """Say text aloud. Pressing ENTER stops it. Returns False if interrupted."""
     text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
     text = strip_emoji(text)
     print(f"\nAssistant: {text}\n")
-    if mic is None:
-        return voice.say(text)
 
+    enter.clear()
     finished, interrupt = threading.Event(), threading.Event()
-    watcher = threading.Thread(target=mic.watch_for_interruption,
-                               args=(finished, interrupt, voice.output_level), daemon=True)
+
+    def watch():
+        while not finished.is_set():
+            if enter.pressed(0.1):
+                interrupt.set()
+                return
+
+    watcher = threading.Thread(target=watch, daemon=True)
     watcher.start()
     try:
         completed = voice.say(text, interrupt)
@@ -81,6 +122,7 @@ def speak(text):
     if not completed:
         print("[Interrupted]")
     return completed
+
 
 # Below this average word confidence (0 to 1), Winston asks you to repeat.
 # Clear speech scores about 0.85-0.95; gibberish and mishearing about 0.6 or lower.
@@ -136,11 +178,13 @@ def repeats_itself(text):
     return len(sentences) > 1 and len(set(sentences)) < len(sentences)
 
 
-def listen():
-    """Wait for you to speak, and stop when you finish. Returns (text, clear), where clear is False if it was probably misheard."""
-    if not mic.interrupted_with:
-        print("\nListening...")
-    audio = mic.record()
+def listen(wait, prompt):
+    """Record until you finish speaking. Returns (text, clear), where clear is
+    False if it was probably misheard, or (None, False) if you didn't start
+    talking within `wait` seconds."""
+    audio = mic.record(wait, prompt)
+    if audio is None:
+        return None, False
 
     audio_file = "/tmp/assistant_recording.wav"
     save_wav(audio_file, audio)
@@ -453,11 +497,12 @@ def main():
     print(f"Speech: Whisper {os.path.basename(WHISPER_MODEL)}")
     print(f"Voice: {voice.load()}")
     print("\nEverything runs locally.")
+    print("Press ENTER to talk; Winston stops listening when you finish.")
+    print("Press ENTER while he's talking to interrupt him.")
     print("Press CTRL+C to exit.")
 
-    global mic
-    mic = Microphone()
-    mic.start()
+    global enter
+    enter = EnterKey()
 
     assistant = Assistant()
     print(f"[Memory: {DB_PATH}]")
@@ -474,12 +519,27 @@ def main():
         greeting.join()
         speak(f"{assistant.name} here, ready when you are. My first answer takes about a minute.")
 
+    follow_up = False  # True right after Winston speaks: listen without ENTER
     while True:
         try:
-            text, clear = listen()
+            if follow_up:
+                text, clear = listen(WAIT_FOR_FOLLOW_UP, "\nListening for a follow-up...")
+            else:
+                print("\nPress ENTER to talk.")
+                enter.clear()
+                enter.wait()
+                text, clear = listen(WAIT_AFTER_ENTER, "Listening...")
 
+            if text is None or (not text and follow_up):
+                if follow_up:
+                    print("[Stopped listening]")
+                follow_up = False
+                continue
+
+            follow_up = True  # whatever Winston says next, you can answer straight away
             if not text:
-                continue  # a noise, not words: keep listening
+                speak("Sorry, I didn't catch that. Could you say it again?")
+                continue
 
             print(f"\nYou: {text}")
 

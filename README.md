@@ -69,18 +69,19 @@ the microphone. Allow it.
 
 USING THE ASSISTANT
 -------------------
-1. When it says "Listening...", just talk. No keys to press.
+1. Press ENTER, and talk when it says "Listening...".
 2. Stop talking: after about a second of quiet, Winston answers.
-3. To cut Winston off, talk over him. He stops and listens.
+3. For 5 seconds after he answers, he listens for a follow-up, so you can
+   reply without pressing ENTER. After that, press ENTER again.
+4. To cut Winston off, press ENTER while he's talking. He stops and listens.
 
-Winston is always listening while it runs, so a TV or other people talking
-can set it off. Coughs and bumps are ignored. Interruptions work best with
-headphones: through speakers, Winston learns how loud his own echo is from
-his first reply, and you need to talk clearly louder than that.
+The microphone is only on while it says "Listening...". Coughs and bumps
+are ignored.
 
-To tune when speech starts and ends, or how easy it is to interrupt, change
-the settings at the top of microphone.py (END_SILENCE, START_MARGIN,
-ECHO_MARGIN).
+To change how long Winston waits for you to start talking, see
+WAIT_AFTER_ENTER and WAIT_FOR_FOLLOW_UP in assistant.py. To change when
+speech starts and ends, see the settings at the top of microphone.py
+(END_SILENCE: the pause that ends your turn; START_MARGIN: how loud speech is).
 
 Say "exit", "quit", "goodbye" or just CTRL+C to end the session.
 

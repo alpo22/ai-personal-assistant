@@ -1,6 +1,7 @@
 Next (in order of payoff):
-1. Tune listening on the M1 (microphone.py): end-of-speech delay, and
-   interruptions through the speakers (echo). Later: a wake word, such as "Hey Winston".
+1. Tune listening on the M1 (microphone.py): end-of-speech delay.
+   Later: a wake word, such as "Hey Winston", and interrupting by voice (needs
+   headphones, or macOS echo cancellation: a bigger rewrite of the audio code).
 2. Skills:
    - Reminders are stored but never announced: speak due reminders at the right time.
    - to do list
