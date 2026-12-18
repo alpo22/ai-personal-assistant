@@ -1,8 +1,6 @@
 
 import subprocess
 import os
-import signal
-import time
 import ollama
 import json
 import re
@@ -12,6 +10,7 @@ import threading
 from datetime import datetime
 
 import voice
+from microphone import Microphone, save_wav
 from memory import Memory, DB_PATH
 
 PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -58,11 +57,30 @@ EMOJI = re.compile(
 def strip_emoji(text):
     return re.sub(r" {2,}", " ", EMOJI.sub("", text)).strip()
 
+# Set up in main(): the microphone stays open all session.
+mic = None
+
+
 def speak(text):
+    """Say text aloud, stopping if you talk over it. Returns False if interrupted."""
     text = re.sub(r"[*_#`]", "", text)  # markdown symbols the voice would read aloud
     text = strip_emoji(text)
     print(f"\nAssistant: {text}\n")
-    voice.say(text)
+    if mic is None:
+        return voice.say(text)
+
+    finished, interrupt = threading.Event(), threading.Event()
+    watcher = threading.Thread(target=mic.watch_for_interruption,
+                               args=(finished, interrupt, voice.output_level), daemon=True)
+    watcher.start()
+    try:
+        completed = voice.say(text, interrupt)
+    finally:
+        finished.set()
+        watcher.join()
+    if not completed:
+        print("[Interrupted]")
+    return completed
 
 # Below this average word confidence (0 to 1), Winston asks you to repeat.
 # Clear speech scores about 0.85-0.95; gibberish and mishearing about 0.6 or lower.
@@ -119,41 +137,13 @@ def repeats_itself(text):
 
 
 def listen():
-    """Record from one ENTER to the next. Returns (text, clear), where clear is False if it was probably misheard."""
-    input("\nPress ENTER when you're ready to speak...")
+    """Wait for you to speak, and stop when you finish. Returns (text, clear), where clear is False if it was probably misheard."""
+    if not mic.interrupted_with:
+        print("\nListening...")
+    audio = mic.record()
 
     audio_file = "/tmp/assistant_recording.wav"
-    if os.path.exists(audio_file):
-        os.remove(audio_file)  # never reuse the previous recording
-
-    # Record in the microphone's own format, then convert to the 16 kHz
-    # mono Whisper needs. Asking the mic for 16 kHz mono directly makes
-    # rec print "can't set sample rate" warnings on most Macs.
-    recorder = subprocess.Popen([
-        "rec",
-        "-q",
-        "-b", "16",
-        audio_file,
-        "rate", "16k",
-        "channels", "1",
-    ])
-    try:
-        # rec takes about a second to start. Wait until audio is actually being
-        # written, so the start of what you say isn't lost.
-        deadline = time.monotonic() + 3
-        while time.monotonic() < deadline and recorder.poll() is None:
-            if os.path.exists(audio_file) and os.path.getsize(audio_file) > 44:  # past the WAV header
-                break
-            time.sleep(0.05)
-
-        input("Listening... Speak now. Press ENTER to stop.")
-    finally:
-        if recorder.poll() is None:
-            recorder.send_signal(signal.SIGINT)  # lets rec finish writing the file
-        recorder.wait()
-
-    if not os.path.exists(audio_file):
-        return "", False
+    save_wav(audio_file, audio)
 
     print("Processing your speech...")
     text, confidence = transcribe(audio_file)
@@ -465,6 +455,10 @@ def main():
     print("\nEverything runs locally.")
     print("Press CTRL+C to exit.")
 
+    global mic
+    mic = Microphone()
+    mic.start()
+
     assistant = Assistant()
     print(f"[Memory: {DB_PATH}]")
     print(f"[Project: {assistant.project['name']}]")
@@ -485,8 +479,7 @@ def main():
             text, clear = listen()
 
             if not text:
-                speak("Sorry, I didn't catch that. Could you say it again?")
-                continue
+                continue  # a noise, not words: keep listening
 
             print(f"\nYou: {text}")
 

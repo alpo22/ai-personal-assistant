@@ -16,9 +16,6 @@ step "Checking Homebrew"
 command -v brew >/dev/null || fail "Homebrew is not installed. Install it from https://brew.sh, then run this again."
 
 # 2. Command-line tools -----------------------------------------------------
-step "Installing SoX (records from the microphone)"
-command -v rec >/dev/null && echo "Already installed." || brew install sox
-
 step "Installing whisper.cpp (speech recognition)"
 if command -v whisper-cli >/dev/null || [ -x "$HOME/whisper.cpp/build/bin/whisper-cli" ]; then
     echo "Already installed."

@@ -1,10 +1,6 @@
 Next (in order of payoff):
-1. Record with `sounddevice` (already installed, used for playback) instead of rec/SoX.
-   The audio lands in Python as it comes in, which unlocks:
-   - Stop recording automatically when you finish speaking.
-   - Avoid pressing Enter each time.
-   - Allow interruptions while it's speaking (get it to stop talking when i interrupt it).
-   - Later: a wake word, such as "Hey Winston".
+1. Tune listening on the M1 (microphone.py): end-of-speech delay, and
+   interruptions through the speakers (echo). Later: a wake word, such as "Hey Winston".
 2. Skills:
    - Reminders are stored but never announced: speak due reminders at the right time.
    - to do list
@@ -17,6 +13,6 @@ Next (in order of payoff):
 
 Someday:
 - external speaker/listener (by button), maybe raspberry pi. If so, Docker makes sense
-  there (Linux can pass the sound card into a container), once step 1 has
-  removed the last macOS-only part (rec/SoX).
+  there (Linux can pass the sound card into a container). The macOS-only
+  part left is the `say` fallback voice, used on Intel only.
 - M5: same as the M1 move, then bump MODEL to something bigger.

@@ -13,7 +13,7 @@ REQUIREMENTS
 - Python 3.9 or newer (macOS includes one)
 - A microphone and speakers
 
-setup.sh installs the rest with Homebrew: Ollama, whisper.cpp and SoX.
+setup.sh installs the rest with Homebrew: Ollama and whisper.cpp.
 
 INSTALLATION
 ------------
@@ -69,11 +69,18 @@ the microphone. Allow it.
 
 USING THE ASSISTANT
 -------------------
-1. Press ENTER when prompted.
-2. Wait for "Speak now", then speak into your microphone.
-3. Press ENTER again to stop recording.
-4. Wait for the AI to process your request.
-5. The assistant will speak its response.
+1. When it says "Listening...", just talk. No keys to press.
+2. Stop talking: after about a second of quiet, Winston answers.
+3. To cut Winston off, talk over him. He stops and listens.
+
+Winston is always listening while it runs, so a TV or other people talking
+can set it off. Coughs and bumps are ignored. Interruptions work best with
+headphones: through speakers, Winston learns how loud his own echo is from
+his first reply, and you need to talk clearly louder than that.
+
+To tune when speech starts and ends, or how easy it is to interrupt, change
+the settings at the top of microphone.py (END_SILENCE, START_MARGIN,
+ECHO_MARGIN).
 
 Say "exit", "quit", "goodbye" or just CTRL+C to end the session.
 
@@ -126,6 +133,7 @@ PROJECT STRUCTURE
 ai-personal-assistant/
     assistant.py       voice loop and thinking
     voice.py           text to speech (Kokoro, or `say` on Intel)
+    microphone.py      recording, and when you start and stop talking
     memory.py          SQLite storage
     setup.sh           installs everything
     requirements.txt   Python packages
