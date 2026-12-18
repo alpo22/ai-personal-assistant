@@ -24,9 +24,14 @@ PROJECT_DIR = os.path.dirname(os.path.abspath(__file__))
 # "gemma3:4b" (needs a newer Ollama than 0.12.3).
 if platform.machine() == "arm64":
     MODEL = "qwen3.5:9b"
+    # Let the model reason before answering: slower, but far more sensible
+    # advice. Thinking tokens count toward MAX_TOKENS, so leave plenty of room.
+    THINK = True
+    MAX_TOKENS = 2048
 else:
     MODEL = "qwen3:4b-instruct"  # Intel Macs run on the CPU, so keep it small
-THINK = False if MODEL.startswith("qwen3") else None  # skip qwen3's slow "thinking" step
+    THINK = None  # this model can't think (and thinking on the CPU would be far too slow)
+    MAX_TOKENS = 200
 
 # Speech recognition. setup.sh installs whisper-cli with Homebrew and downloads
 # the model into models/. Falls back to a whisper.cpp built in ~/whisper.cpp.
@@ -208,24 +213,40 @@ def listen(wait, prompt):
 HISTORY_LIMIT = 6  # earlier messages per project sent to the model
 
 SYSTEM_PROMPT = """You are a personal voice assistant running locally on the user's Mac.
-Your replies are spoken aloud: use plain conversational sentences, no markdown, lists or emoji.
-Be friendly and concise. Always follow the user's stated preferences, such as brevity or sarcasm.
-Answer, then stop. Never end with an offer or invitation such as "Let me know if you need anything",
-"Anything else?" or "How can I help?". Only ask a question when you genuinely need an answer.
 
+How to answer:
+Think about what the user actually wants and what a knowledgeable, practical friend would say.
+Use common sense and real-world knowledge: consider the costs, steps, trade-offs and pitfalls that
+actually matter for this situation, and skip generic advice that doesn't fit it. For example, someone
+buying a sailboat needs to think about mooring or marina fees, insurance, sailing lessons and maintenance,
+not about room in their house. If a request is ambiguous in a way that changes the answer, ask one short
+question instead of guessing. If you don't know something, or it needs live data you don't have
+(prices, weather, news), say so plainly rather than making it up.
+
+How to speak:
+Your replies are spoken aloud: plain conversational sentences, no markdown, lists or emoji.
+Be warm and to the point. Give the most useful points first and keep it short enough to listen to,
+unless the user asks for more detail. Always follow the user's stated preferences, such as brevity or sarcasm.
+Answer, then stop. Never end with an offer or invitation such as "Let me know if you need anything",
+"Anything else?" or "How can I help?".
+
+Speech recognition:
 The user's messages come from speech recognition, which sometimes mishears words.
 If a message makes no sense, do not guess what it means: briefly ask the user to repeat it,
 and add the command line UNCLEAR.
 
+Memory and projects:
 Conversations are sorted into projects (ongoing topics such as a shopping list, the user's diet or health).
 Each user message ends with a CONTEXT block containing your name, facts about the user, the projects and
-the current project's list. Trust the CONTEXT block over anything said earlier.
+the current project's list. Trust the CONTEXT block over anything said earlier. The current project is
+only background: if the user's message is about something else, answer that and ignore the project.
 
 After your reply, add command lines when, and only when, they are needed. One per line:
 PROJECT: name       the user starts a new ongoing topic that fits no existing project (name: 1-3 words)
 REMEMBER: key = value   a lasting fact the user told you about themselves or how to behave
 FORGET: key         the user asked you to forget a fact
-ADD: item           the user asked to add something to the current project's list
+ADD: item           the user explicitly asked to add something to the current project's list
+                    (wanting, planning or thinking about buying something is not a request to add it)
 DONE: item          the user bought, finished or wants to remove an item already on the list
 
 Format example (placeholders, not real data):
@@ -234,6 +255,7 @@ ADD: <item>
 REMEMBER: <key> = <value>
 
 Never write commands for things the user did not say."""
+
 
 UNCLEAR = re.compile(r"\bUNCLEAR\b[.:!,]?\s*")
 COMMAND = re.compile(r"^\W*(PROJECT|REMEMBER|FORGET|ADD|DONE)\s*:\s*(.+?)[\s.,;:!?]*$", re.IGNORECASE)
@@ -258,6 +280,7 @@ REMINDER_RULE = (
     r"(?: (?:for|on|to|that|about))? (.+)$"
 )
 ADD_RULE = r"\badd (.+?) to (?:my |the )?[a-z -]+ list\b"
+ADD_INTENT = r"\b(?:add|put|list|need|out of)\b"  # the model's ADD only counts if the user said one of these
 MORE_RULE = r"^(?:and|also|plus|oh and)\s+(.+)$"  # "and bread", right after adding to a list
 DONE_RULE = (
     r"\b(?:i(?: have|'ve)? (?:bought|got|picked up|finished|done|did|completed)"
@@ -403,8 +426,8 @@ class Assistant:
             f"Projects: {projects}\n"
             f"Current project: {self.project['name']}\n"
             f"Current project's list: {items or 'empty'}\n"
-            f"Reply style: {style}. Keep it to one to three spoken sentences unless asked for more. "
-            "Answer, then stop: no offers or follow-up questions."
+            f"Reply style: {style}. Short enough to listen to: usually two to four spoken sentences, "
+            "more only if asked. Answer, then stop: no offers or follow-up questions."
         )
 
     def apply_commands(self, reply, text, added):
@@ -436,6 +459,8 @@ class Assistant:
                 self.memory.forget_fact(arg)
                 print(f"[Forgot {arg}]")
             elif command == "ADD":
+                if not re.search(ADD_INTENT, normalize(text)):
+                    continue  # "I want a sailboat" is not "add a sailboat to my list"
                 if arg.lower() not in added:
                     self.memory.add_item(self.project["id"], arg)
                     print(f"[Added to {self.project['name']}: {arg}]")
@@ -456,7 +481,7 @@ class Assistant:
         messages.append({"role": "user", "content": text + self.context()})
 
         response = ollama.chat(model=MODEL, messages=messages, keep_alive="30m",
-                               think=THINK, options={"num_predict": 200})
+                               think=THINK, options={"num_predict": MAX_TOKENS})
         reply = strip_emoji(response["message"]["content"])  # kept out of history too
         if UNCLEAR.search(reply):
             # Misheard: don't act on it or keep it, so it can't pollute memory.
